@@ -1,0 +1,55 @@
+name: recap
+# 📺 «حصاد اليوم»: حلقة طويلة 16:9 كل ليلة من أخبار اليوم (النبض بيشغّلها بعد 9 بالليل بتوقيت القاهرة، والكرون احتياطي).
+on:
+  schedule: [{ cron: '30 19 * * *' }]
+  workflow_dispatch:
+    inputs:
+      dry: { description: 'تجربة من غير رفع (الفيديو بيترفع كـ artifact)', type: boolean, default: false }
+      force: { description: 'اعملها تاني حتى لو اتعملت النهارده', type: boolean, default: false }
+concurrency: { group: recap, cancel-in-progress: false }
+permissions: { contents: write, actions: write }
+env: { GH_REPO: ahmedmatwe/hekayet-trend }
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ahmedmatwe/hekayet-trend-core, ssh-key: '${{ secrets.CORE_DEPLOY_KEY }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: motion/package.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: scripts/auto/requirements.txt }
+      - name: أدوات (ffmpeg + faster-whisper + Remotion)
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg fonts-noto-color-emoji >/dev/null
+          pip install -q -r scripts/auto/requirements.txt
+          cd motion && npm install --no-audit --no-fund --loglevel=error && npx remotion browser ensure
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: whisper-large-v3-turbo }
+      - name: الحلقة
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
+          META_PAGE_ID: ${{ secrets.META_PAGE_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RENDER_CONCURRENCY: '100%'
+          WHISPER_MODEL: large-v3-turbo
+          RECAP_DRY: ${{ inputs.dry && '1' || '' }}
+          RECAP_FORCE: ${{ inputs.force && '1' || '' }}
+        run: node scripts/auto/recap.mjs
+      - name: حفظ
+        if: always()
+        run: |
+          git config user.name "hekayet-trend-bot"; git config user.email "bot@users.noreply.github.com"
+          git add data videos/recap-*/script.json videos/recap-*/scenes.json videos/recap-*/publish.json videos/recap-*/qa 2>/dev/null || true
+          git diff --cached --quiet || (git commit -qm "📺 حصاد اليوم" && git pull -q --rebase && git push -q)
+      - name: معاينة (7 أيام)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: recap, path: 'videos/recap-*/final/*', if-no-files-found: ignore, retention-days: 7 }
