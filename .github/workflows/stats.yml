@@ -24,6 +24,13 @@ jobs:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
         run: node scripts/stats.mjs | tee data/last-report.txt
+      - name: منحنى المشاهدة
+        continue-on-error: true
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: node scripts/retention.mjs
       - run: |
           git config user.name "hekayet-trend-bot"; git config user.email "bot@users.noreply.github.com"
           git add data; git diff --cached --quiet || (git commit -m "إحصائيات يومية" && git pull -q --rebase && git push)
